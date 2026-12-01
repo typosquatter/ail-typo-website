@@ -34,8 +34,7 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     --paper: #0f1720;
     --surface: #16212c;
     --tint: #1c2935;
@@ -60,8 +59,23 @@
     --brand-red: #f0554c;
     --typo-bg: rgba(240, 100, 112, 0.16);
     color-scheme: dark;
-  }
 }
+
+/* Theme toggle and logo per theme */
+.logo-dark { display: none; }
+[data-theme="dark"] .logo-light { display: none; }
+[data-theme="dark"] .logo-dark { display: block; }
+.theme-toggle {
+  appearance: none; border: 1px solid var(--line); background: transparent;
+  color: var(--ink); width: 2.25rem; height: 2.25rem; border-radius: 8px;
+  display: grid; place-items: center; cursor: pointer; font-size: 0.9375rem;
+}
+.theme-toggle:hover { border-color: var(--action); color: var(--action); }
+.theme-toggle i { margin: 0; }
+.theme-toggle .fa-sun { display: none; }
+[data-theme="dark"] .theme-toggle .fa-sun { display: inline; }
+[data-theme="dark"] .theme-toggle .fa-moon { display: none; }
+[data-theme="dark"] .topbar { box-shadow: none; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }

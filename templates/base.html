@@ -2,6 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (e) {}
+      var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}typosquatting-finder · CIRCL{% endblock %}</title>
   <meta name="description" content="Find the look-alike domains that could be used to impersonate yours. A free service by CIRCL.">
@@ -17,7 +25,8 @@
     <div class="site frame frame-wide">
       <div class="brand-group">
         <a class="brand" href="/" aria-label="typosquatting-finder home">
-          <img src="{{ url_for('static', filename='image/typosquatting-finder-logo.png') }}" alt="typosquatting-finder" width="1602" height="197">
+          <img class="logo-light" src="{{ url_for('static', filename='image/typosquatting-finder-logo.png') }}" alt="typosquatting-finder" width="1602" height="197">
+          <img class="logo-dark" src="{{ url_for('static', filename='image/typosquatting-finder-logo-dark.png') }}" alt="typosquatting-finder" width="635" height="73">
         </a>
       </div>
       <button type="button" class="menu-toggle" id="menu-toggle" aria-controls="site-nav" aria-expanded="false" aria-label="Open the menu">
@@ -27,6 +36,7 @@
         <a class="site-link" href="/" {% if not active %}aria-current="page"{% endif %}><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> <span class="lbl">Search</span></a>
         <a class="site-link" href="/about" {% if active == 'about' %}aria-current="page"{% endif %}><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span class="lbl">About</span></a>
         <a class="site-link" href="/info" {% if active == 'info' %}aria-current="page"{% endif %}><i class="fa-solid fa-shuffle" aria-hidden="true"></i> <span class="lbl">Algorithms</span></a>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch dark mode"><i class="fa-solid fa-moon" aria-hidden="true"></i><i class="fa-solid fa-sun" aria-hidden="true"></i></button>
         <a class="btn-report" href="https://www.circl.lu/report/" target="_blank" rel="noopener"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span class="lbl">Report an incident</span></a>
       </nav>
     </div>
@@ -70,6 +80,23 @@
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
   </button>
   <script src="{{ url_for('static', filename='js/copy.js') }}"></script>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      function set(theme) { root.setAttribute('data-theme', theme); }
+      document.getElementById('theme-toggle').addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        set(next);
+        try { localStorage.setItem('theme', next); } catch (e) {}
+      });
+      mq.addEventListener('change', function (e) {
+        var saved = null;
+        try { saved = localStorage.getItem('theme'); } catch (e2) {}
+        if (!saved) set(e.matches ? 'dark' : 'light');
+      });
+    })();
+  </script>
   {% block script %}{% endblock %}
 </body>
 </html>
