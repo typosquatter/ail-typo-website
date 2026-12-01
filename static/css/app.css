@@ -122,7 +122,7 @@ header.site {
   text-decoration: none;
   color: var(--brand-grey);
 }
-.brand img { width: 2.5rem; height: 2.5rem; }
+.brand img { width: auto; height: 2.5rem; }
 .wordmark {
   font-weight: 800;
   font-size: 1.1875rem;
@@ -729,7 +729,7 @@ pre.code {
   .site-link.secondary { display: none; }
   .org-logo img { height: 2rem; }
   .wordmark { font-size: 1rem; }
-  .brand img { width: 2rem; height: 2rem; }
+  .brand img { width: auto; height: 1.75rem; max-width: 100%; }
   .specimen li { grid-template-columns: 1fr; gap: 0.125rem; }
   .specimen .how { text-align: left; }
   .verdict[data-tone="bad"] { grid-template-columns: 1fr; }
@@ -936,7 +936,7 @@ body:not(.has-report) .intake {
 @media (max-width: 40rem) {
   :root { --gutter: 0.875rem; }
   .topbar .site { padding-top: 0.625rem; padding-bottom: 0.625rem; gap: 0.5rem; flex-wrap: wrap; }
-  .brand img { width: 2rem; height: 2rem; }
+  .brand img { width: auto; height: 1.75rem; max-width: 100%; }
   .wordmark { font-size: 1rem; }
 
   /* Three-bar button */
