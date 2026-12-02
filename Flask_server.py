@@ -1,6 +1,5 @@
 import re
 import json
-import hashlib
 import time
 from threading import Thread
 
@@ -11,7 +10,7 @@ import ail_typo_squatting
 import tldextract
 
 from app.session import Session
-from app.utils import config, sessions, arg_parse
+from app.utils import config, sessions, sessions_lock, arg_parse
 from app.redis_interaction import *
 from app.misp import *
 
@@ -68,40 +67,41 @@ app.config["sk_similarity"] = sk_similarity_bool
 ###########
 
 
-def enforce_session_cap():
-    """Ensure the in-memory session list does not grow without bound."""
-    while len(sessions) > SESSION_MAX:
-        old = sessions[0]
-        try:
-            old.stop()
-        except Exception:
-            try:
-                sessions.pop(0)
-            except Exception:
-                break
+def start_scan(url, request_files, data_dict):
+    """Reserve capacity before allocating scan data or starting worker threads."""
+    with sessions_lock:
+        if len(sessions) >= SESSION_MAX:
+            return None
+        session = Session(url, request_files, data_dict)
+        sessions.append(session)
+    try:
+        if session.use_cache and red.exists(session.md5Url):
+            session.result_stopped = get_algo_from_redis(data_dict, session.md5Url)
+        session.callVariations(data_dict)
+        session.scan()
+    except Exception:
+        session.stop()
+        raise
+    return session
+
+
+def cleanup_sessions():
+    """Cancel stalled scans; completed scans are released by their last worker."""
+    with sessions_lock:
+        current_sessions = sessions[:]
+    for session in current_sessions:
+        if session._scan_started and not session.stopped:
+            if time.monotonic() - session.last_progress > SESSION_STUCK_TIMEOUT:
+                session.stop()
 
 
 def cleanup_sessions_loop():
-    """Background sweeper with reduced CPU overhead."""
-    while True:        
+    """Keep snapshot references inside cleanup_sessions, not across the sleep."""
+    while True:
         try:
-            # Iterate over a copy of the list to avoid 'size changed' errors
-            for s in sessions[:]:
-                try:
-                    # Check the timestamp first (very cheap)
-                    idle_duration = time.time() - getattr(s, "last_progress", time.time())
-                    
-                    # If it's already marked stopped, just move on
-                    if s.stopped:
-                        continue
-
-                    # Only stop if it's truly stuck or the queue is done
-                    if s.jobs.empty() or idle_duration > SESSION_STUCK_TIMEOUT:
-                        s.stop()
-                except Exception:
-                    continue
+            cleanup_sessions()
         except Exception:
-            pass
+            app.logger.exception("Could not clean up scan sessions")
 
         time.sleep(SESSION_SWEEP_INTERVAL) 
 
@@ -156,17 +156,9 @@ def typo():
 
     set_info(url, request)
 
-    md5Url = hashlib.md5(url.encode()).hexdigest()
-
-    session = Session(url, request.files, data_dict)
-
-    if red.exists(md5Url):
-        session.result_stopped = get_algo_from_redis(data_dict, md5Url)
-
-    session.callVariations(data_dict)
-    session.scan()
-    sessions.append(session)
-    enforce_session_cap()
+    session = start_scan(url, request.files, data_dict)
+    if session is None:
+        return jsonify({'message': 'Too many active scans. Please try again later.'}), 503
 
     return jsonify(session.status()), 201
     
@@ -174,9 +166,8 @@ def typo():
 @app.route("/stop/<sid>", methods=['POST', 'GET'])
 def stop(sid):
     """Stop the session queue"""
-    for s in sessions:
+    for s in sessions[:]:
         if s.id == sid:
-            s.stopped = True
             s.stop()
             break
     return jsonify({"Stop": "Successful"}), 200
@@ -185,10 +176,11 @@ def stop(sid):
 @app.route("/status/<sid>")
 def status(sid):
     """Status of session queue"""
+    current_sessions = sessions[:]
     if red.exists(sid):
         return jsonify(status_redis(sid))
     else:
-        for s in sessions:
+        for s in current_sessions:
             if s.id == sid:
                 return jsonify(s.status())
     return jsonify({'message': 'Scan session not found'}), 404
@@ -197,10 +189,11 @@ def status(sid):
 @app.route("/domains/<sid>")
 def domains(sid):
     """Return all accessible domains"""
+    current_sessions = sessions[:]
     if red.exists(sid):
         return jsonify(domains_redis(sid))
     else:
-        for s in sessions:
+        for s in current_sessions:
             if s.id == sid:
                 return jsonify(s.domains())
     return jsonify({'message': 'Scan session not found'}), 404
@@ -209,11 +202,12 @@ def domains(sid):
 @app.route("/download/<sid>/json")
 def download_json(sid):
     """Give the result as json format"""
+    current_sessions = sessions[:]
     if red.exists(sid):
         sess_info = get_session_info(sid)
         return jsonify(dl_domains(sid)), 200, {'Content-Disposition': f'attachment; filename=typo-squatting-{sess_info["url"]}.json'}
     else:
-        for s in sessions:
+        for s in current_sessions:
             if s.id == sid:
                 return jsonify(s.dl_domains()), 200, {'Content-Disposition': f'attachment; filename=typo-squatting-{s.url}.json'}
     return jsonify({'message': 'Scan session not found'}), 404
@@ -222,11 +216,12 @@ def download_json(sid):
 @app.route("/download/<sid>/list")
 def download_list(sid):
     """Give the list of variations"""
+    current_sessions = sessions[:]
     if red.exists(sid):
         sess_info = get_session_info(sid)
         return dl_list(sid), 200, {'Content-Type': 'text/plain', 'Content-Disposition': f'attachment; filename={sess_info["url"]}-variations.txt'}
     else:
-        for s in sessions:
+        for s in current_sessions:
             if s.id == sid:
                 return s.dl_list(), 200, {'Content-Type': 'text/plain', 'Content-Disposition': f'attachment; filename={s.url}-variations.txt'}
     return jsonify({'message': 'Scan session not found'}), 404
@@ -300,16 +295,11 @@ def api(url):
         if k not in loc_algo_list:
             return jsonify({'Algorithm Error': 'The algo you want was not found'}), 400
 
-    md5Url = hashlib.md5(url.encode()).hexdigest()
-    session = Session(url)
-
-    if red.exists(md5Url):
-        session.result_stopped = get_algo_from_redis(data_dict, md5Url)
-
-    session.callVariations(data_dict)
-    session.scan()
-    sessions.append(session)
-    enforce_session_cap()
+    if args.nocache:
+        data_dict['use_cache'] = False
+    session = start_scan(url, {}, data_dict)
+    if session is None:
+        return jsonify({'message': 'Too many active scans. Please try again later.'}), 503
 
     return jsonify({'sid': session.id}), 200
 

@@ -3,6 +3,8 @@ ip = 127.0.0.1
 port = 7005
 sk_similarity = True
 debug = False
+# Per-process limit, including scans that are starting or stopping.
+# New scans receive HTTP 503 when this capacity is occupied.
 session_max = 50
 session_sweep_interval = 360
 session_stuck_timeout = 120

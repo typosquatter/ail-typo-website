@@ -13,7 +13,7 @@ def status_redis(sid):
 
     total = len(sess_info['variations_list'])
     remaining = 0
-    complete = total - remaining
+    complete = sum(bool(result) for result in sess_info['result_list'][1:])
     registered = sum([1 for x in sess_info['result_list'].copy() for e in x if not x[e]["NotExist"]])
     return {
         'id': sid,

@@ -64,6 +64,28 @@ When a search is done, results are store into a redis db in order to be able to 
 - `event_hashes:session_uuid` : hashes of event
 - `event_json:session_uuid` : json of event
 
+## Server memory and scan lifecycle
+
+Completed scans save their results to Redis and release their in-memory session
+as soon as the last worker finishes, even if the client closes the page. A Redis
+save failure is logged and still releases the session; that scan's results may
+not be available afterward. Algorithm caches keep the latest result per domain
+instead of accumulating copies when DNS or website data changes.
+
+`session_max` in `[Flask_server]` limits active scans **per Python process**
+(default: 50), including initialization and workers finishing a cancelled scan.
+Both scan endpoints return HTTP 503 with a JSON message when capacity is full.
+Cancellation discards queued work; already running network calls must return
+before their session is released. The sweeper cancels scans with no progress for
+`session_stuck_timeout` seconds, checking every `session_sweep_interval` seconds.
+
+Run the offline regression tests from the repository root using the environment
+where the application requirements are installed:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
 ## API
 
 This will work only if **`Flask_api.py`** is running.

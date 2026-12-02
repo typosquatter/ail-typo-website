@@ -1,6 +1,7 @@
 import json
 import math
 import hashlib
+import logging
 import time
 from uuid import uuid4
 from bs4 import BeautifulSoup
@@ -11,16 +12,17 @@ import urllib3
 from urllib3.exceptions import InsecureRequestWarning
 urllib3.disable_warnings(InsecureRequestWarning)
 
-from queue import Queue
-from threading import Thread
+from queue import Empty, Queue
+from threading import Event, Lock, Thread
 
 import ail_typo_squatting
 
 from similarius import get_website, extract_text_ressource, sk_similarity, ressource_difference, ratio
 
-from .utils import config, algo_list, sessions, red, cache_expire_session, valid_ns_mx
+from .utils import config, algo_list, sessions, sessions_lock, red, cache_expire_session, valid_ns_mx
 from .warning_list import check_warning_list
 
+logger = logging.getLogger(__name__)
 
 if 'Thread' in config:
     num_threads = int(config['Thread']['num_threads'])
@@ -58,13 +60,17 @@ class Session():
         self.variations_list = list()
         self.result = list()
         self.stopped = False
-        self._stop_called = False
+        self._lifecycle_lock = Lock()
+        self._stop_event = Event()
+        self._finished = Event()
+        self._scan_started = False
+        self._active_workers = 0
+        self._finalized = False
         self.result_stopped = dict()
-        self.add_data = False
         self.request_algo = list()
         self.catch_all = False
         self.use_cache = True
-        self.last_progress = time.time()
+        self.last_progress = time.monotonic()
 
         self.result_algo = dict()
         for key in list(algo_list.keys()):
@@ -106,15 +112,34 @@ class Session():
 
 
     def scan(self):
-        """Start all worker"""
-        for i in range(len(self.variations_list)):
-            #need the index and the url in each queue item.
-            self.jobs.put((i, self.variations_list[i]))
-        for _ in range(self.thread_count):
-            worker = Thread(target=self.crawl)
-            worker.daemon = True
-            worker.start()
-            self.threads.append(worker)
+        """Start workers after the session has been registered by the caller."""
+        try:
+            with self._lifecycle_lock:
+                if self._scan_started or self._finalized or self.stopped:
+                    return
+                for work in enumerate(self.variations_list):
+                    self.jobs.put(work)
+                self.last_progress = time.monotonic()
+                self._scan_started = True
+                count = min(max(1, self.thread_count), self.jobs.qsize())
+                self.threads = [Thread(target=self.crawl, daemon=True) for _ in range(count)]
+                # Count every worker before starting any: a fast worker may finish
+                # before the next one starts, but must not finalize the scan yet.
+                self._active_workers = count
+                started = 0
+                try:
+                    for worker in self.threads:
+                        worker.start()
+                        started += 1
+                except Exception:
+                    self._active_workers = started
+                    self.threads = self.threads[:started]
+                    raise
+        except Exception:
+            self.stop()
+            raise
+        if count == 0:
+            self._finalize()
 
 
     def geoIp(self, ip):
@@ -218,17 +243,22 @@ class Session():
 
 
     def crawl(self):
+        """Let the last worker persist and release the session, even without polling."""
+        try:
+            self._crawl()
+        finally:
+            with self._lifecycle_lock:
+                self._active_workers -= 1
+            self._finalize()
+
+    def _crawl(self):
         """Threaded function for queue processing."""
-        while not self.stopped:
+        while not self._stop_event.is_set():
             try:
-                # 1. Use a blocking get with a timeout. 
-                # This makes the thread 'sleep' at the OS level until work arrives.
-                work = self.jobs.get(block=True, timeout=2)
-            except Exception:
-                # If the queue is empty after 1 second, check if we should exit
-                if self.jobs.empty():
-                    break
-                continue
+                # All jobs are queued before workers start; none arrive later.
+                work = self.jobs.get_nowait()
+            except Empty:
+                break
 
             try:
                 flag = False
@@ -286,7 +316,6 @@ class Session():
                                     break
 
                     data[work[1][0]]['variation'] = work[1][1]
-                    self.add_data = True
 
                     data = check_warning_list(data, work)
 
@@ -310,19 +339,21 @@ class Session():
             finally:
                 #signal to the queue that task has been processed
                 self.jobs.task_done()
-                self.last_progress = time.time()
-                time.sleep(0.5)  # Sleep to reduce CPU usage
+                self.last_progress = time.monotonic()
+                self._stop_event.wait(0.5)  # Throttle work, but wake promptly on stop.
         return True
 
     def status(self):
         """Status of the current queue"""
-        if self.jobs.empty():
-            self.stop()
-
         total = len(self.variations_list)
-        remaining = max(self.jobs.qsize(), len(self.threads))
-        complete = total - remaining
-        registered = sum([1 for x in self.result.copy() for e in x if not x[e]["NotExist"]])
+        with self.jobs.mutex:
+            remaining = self.jobs.unfinished_tasks
+        complete = sum(bool(result) for result in self.result[1:])
+        if self._scan_started and not self._finished.is_set() and remaining == 0:
+            # Keep polling until results and download caches are available.
+            remaining = 1
+            complete = min(complete, max(0, total - remaining))
+        registered = sum(1 for x in self.result.copy() for e in x if not x[e]["NotExist"])
 
         return {
             'id': self.id,
@@ -334,21 +365,43 @@ class Session():
             }
 
     def stop(self):
-        """Stop the current queue and worker"""
-        if self._stop_called:
-            return
+        """Cancel pending work; running workers finalize when they actually exit."""
+        with self._lifecycle_lock:
+            if self._finalized:
+                return
+            self.stopped = True
+            self._stop_event.set()
+            while True:
+                try:
+                    self.jobs.get_nowait()
+                except Empty:
+                    break
+                else:
+                    self.jobs.task_done()
+        self._finalize()
 
-        self._stop_called = True
-        self.jobs.queue.clear()
-
-        self.stopped = True
-
-        for worker in self.threads:
-            if worker.is_alive():
-                worker.join(3.5)
-
-        self.threads.clear()
-        self.saveInfo()
+    def _finalize(self):
+        """Save exactly once, after the last worker, and always release ownership."""
+        with self._lifecycle_lock:
+            if self._active_workers or self._finalized:
+                return
+            self._finalized = True
+        try:
+            self.saveInfo()
+        except Exception:
+            logger.exception("Could not save scan session %s", self.id)
+        finally:
+            # Only worker scratch data is cleared: an HTTP request may still be
+            # reading the final results through its local session reference.
+            self.website = ""
+            self.website_ressource.clear()
+            self.result_stopped.clear()
+            self.result_algo.clear()
+            self.threads.clear()
+            self._finished.set()
+            with sessions_lock:
+                if self in sessions:
+                    sessions.remove(self)
 
 
     def domains(self):
@@ -406,34 +459,27 @@ class Session():
         saveInfo['request_algo'] = self.request_algo
         saveInfo['request_date'] = datetime.now().strftime("%Y-%m-%d %H-%M")
 
-        red.set(self.id, json.dumps(saveInfo))
-        red.expire(self.id, cache_expire_session)
         red.set(self.md5Url, 1)
         red.expire(self.md5Url, cache_expire)
 
-        for key in self.result_algo:
-            ## Check only request algo
-            if self.result_algo[key]:
-                flag = False
-                ## Domain already in redis and add additionnal data to it
-                ## Normaly it's because a stop has been done previously
-                if self.add_data:
-                    if red.exists(f"{self.md5Url}:{key}"):
-                        ## Load json to update it with new domain
-                        algo_redis = json.loads(red.get(f"{self.md5Url}:{key}").decode())
-                        for domain in self.result_algo[key]:
-                            if not domain in algo_redis:
-                                algo_redis.append(domain)
-                                flag = True
-                                red.set(f"{self.md5Url}:{key}", json.dumps(algo_redis))
-                                red.expire(f"{self.md5Url}:{key}", cache_expire)
+        for key, results in self.result_algo.items():
+            if not results:
+                continue
+            cache_key = f"{self.md5Url}:{key}"
+            cached = red.get(cache_key)
+            by_domain = {}
+            if cached:
+                for result in json.loads(cached):
+                    by_domain.update(result)
+            # Keep one latest record per domain, including when DNS or website
+            # data changes. Comparing whole result dicts grows a history forever
+            # on frequently scanned domains whose cache TTL keeps being renewed.
+            for result in results:
+                by_domain.update(result)
+            merged = [{domain: data} for domain, data in by_domain.items()]
+            red.set(cache_key, json.dumps(merged))
+            red.expire(cache_key, cache_expire)
 
-                ## For the domain name, add algo
-                if not flag:
-                    red.set(f"{self.md5Url}:{key}", json.dumps(self.result_algo[key]))
-                    red.expire(f"{self.md5Url}:{key}", cache_expire)
-        try:
-            sessions.remove(self)
-            del self
-        except:
-            pass
+        # Publish the completed session only when every download cache is ready.
+        red.set(self.id, json.dumps(saveInfo))
+        red.expire(self.id, cache_expire_session)

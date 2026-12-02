@@ -4,6 +4,7 @@ import json
 import redis
 import argparse
 import configparser
+from threading import RLock
 
 
 path_config = os.path.join(os.getcwd(), "conf", "conf.cfg")
@@ -11,6 +12,7 @@ path_etc = os.path.join(os.getcwd(), "etc", "algo_list.json")
 config = ""
 algo_list = []
 sessions = list()
+sessions_lock = RLock()
 
 if os.path.isfile(path_config):
     config = configparser.ConfigParser()
