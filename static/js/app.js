@@ -177,6 +177,8 @@
     b.dataset.mode = mode;
     b.disabled = mode === 'wait';
     b.textContent = mode === 'stop' ? 'Stop' : mode === 'wait' ? 'Starting…' : 'Find look-alikes';
+    $('stop-scan').hidden = mode !== 'stop';
+    $('stop-scan').disabled = false;
   }
 
   function resetReport(domain) {
@@ -649,17 +651,7 @@
     $('copied').hidden = false;
   });
 
-  $('new-search').addEventListener('click', () => {
-    clearTimeout(state.timer);
-    state.run += 1;
-    document.body.classList.remove('has-report');
-    $('report').hidden = true;
-    $('url').value = '';
-    history.replaceState(null, '', '/');
-    setButton('search');
-    $('url').focus();
-    window.scrollTo(0, 0);
-  });
+  $('stop-scan').addEventListener('click', () => { $('stop-scan').disabled = true; stop(); });
 
   document.addEventListener('click', (e) => {
     const menu = $('download-menu');
@@ -714,6 +706,25 @@
     setButton('stop');
     poll(state.run);
   }
+
+  /* ---------- animated placeholder: types well-known domains ---------- */
+  (function typePlaceholder() {
+    const input = $('url');
+    const names = ['paypal.com', 'netflix.com', 'google.com', 'amazon.com', 'microsoft.com', 'apple.com', 'facebook.com', 'github.com', 'linkedin.com', 'instagram.com'];
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let i = 0, n = 0, deleting = false;
+    function tick() {
+      const word = names[i];
+      n += deleting ? -1 : 1;
+      input.placeholder = word.slice(0, n) || '\u200b';
+      let wait = deleting ? 45 : 95;
+      if (!deleting && n === word.length) { deleting = true; wait = 1600; }
+      else if (deleting && n === 0) { deleting = false; i = (i + 1) % names.length; wait = 350; }
+      setTimeout(tick, wait);
+    }
+    input.placeholder = '';
+    setTimeout(tick, 400);
+  })();
 
   setButton('search');
   updateOptionsCount();
