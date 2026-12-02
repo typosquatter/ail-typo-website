@@ -195,13 +195,13 @@ class Dns:
         try:
             for ip in self.__resolver.query(domain, "a"):
                 ranges.append(ipaddress.IPv4Address(str(ip)))
-        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.exception.Timeout, dns.resolver.NoNameservers):
+        except dns.exception.DNSException:
             pass
 
         try:
             for ip in self.__resolver.query(domain, "aaaa"):
                 ranges.append(ipaddress.IPv6Address(str(ip)))
-        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.exception.Timeout, dns.resolver.NoNameservers):
+        except dns.exception.DNSException:
             pass
 
         return ranges
@@ -211,14 +211,14 @@ class Dns:
         try:
             for rdata in self.__resolver.query(domain, "mx"):
                 ranges += self.get_ip_for_domain(rdata.exchange)
-        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.exception.Timeout, dns.resolver.NoNameservers):
+        except dns.exception.DNSException:
             pass
         return ranges
 
     def get_ip_ranges_from_spf(self, domain: str) -> List[Union[ipaddress.IPv4Network, ipaddress.IPv6Network]]:
         try:
             txt_records = self.__resolver.query(domain, "TXT")
-        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.exception.Timeout, dns.resolver.NoNameservers) as e:
+        except dns.exception.DNSException as e:
             logging.info("Could not fetch TXT record for domain {}: {}".format(domain, str(e)))
             return []
 
