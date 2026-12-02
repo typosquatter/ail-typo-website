@@ -3,17 +3,17 @@
 {% block content %}
 <div class="frame frame-wide">
   <section class="intake" id="intake">
-    <h1>Find the do<span class="typo" aria-hidden="true">rn</span><span class="sr-only">m</span>ains pretending to be y<span class="typo" aria-hidden="true">0</span><span class="sr-only">o</span>urs.</h1>
+    <h1>Find the do<span class="typo" aria-hidden="true">rn</span><span class="sr-only">m</span>ains<br> pretending to be y<span class="typo" aria-hidden="true">0</span><span class="sr-only">o</span>urs.</h1>
     <p class="lede">Type a domain. We generate every likely misspelling, look each one up in DNS, and compare the sites that answer with yours.</p>
 
     <form id="lookup" class="lookup" novalidate>
       <label for="url" class="sr-only">Domain to check</label>
       <input id="url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
-             placeholder="circl.lu" required autofocus>
+             placeholder="paypal.com" required autofocus>
       <button type="submit" class="btn-primary" id="scan">Find look-alikes</button>
     </form>
     <p class="form-hint" id="form-hint" role="alert" hidden></p>
-    <p class="try">Try it with<button type="button" data-try="circl.lu">circl.lu</button><button type="button" data-try="misp-project.org">misp-project.org</button></p>
+    <p class="try">Try it with<button type="button" data-try="paypal.com">paypal.com</button><button type="button" data-try="netflix.com">netflix.com</button></p>
 
     <details class="options" id="options">
       <summary><i class="fa-solid fa-sliders" aria-hidden="true"></i> Options <span class="options-count" id="options-count">all algorithms</span></summary>
@@ -75,7 +75,13 @@
 
   <section class="report" id="report" data-state="idle" hidden aria-live="polite">
     <p class="subject-caption" id="subject-caption">Looking for look-alikes of</p>
-    <p class="subject-domain" id="subject-domain"></p>
+    <div class="subject-row">
+      <p class="subject-domain" id="subject-domain"></p>
+      <div class="subject-actions">
+        <button type="button" class="btn-stop" id="stop-scan"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+        <a class="btn-quiet" id="new-search" href="/" target="_blank" rel="noopener"><i class="fa-solid fa-plus" aria-hidden="true"></i> Search a new domain</a>
+      </div>
+    </div>
 
     <div class="progress">
       <div class="progress-track" role="progressbar" id="progress-bar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Variations checked">
@@ -108,7 +114,6 @@
       </details>
       <button type="button" class="btn-quiet" id="share"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Copy share link</button>
       <span class="copied" id="copied" role="status" hidden>Link copied, valid for one hour</span>
-      <button type="button" class="btn-quiet" id="new-search"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Search another domain</button>
     </div>
 
     <section class="results" id="results" hidden>

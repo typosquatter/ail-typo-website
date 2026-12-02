@@ -381,7 +381,7 @@ h2.section {
 
 /* Compact intake once a report is shown */
 
-body.has-report .intake { padding-top: 0.5rem; }
+body.has-report .intake { display: none; }
 body.has-report .intake h1,
 body.has-report .intake .lede,
 body.has-report .try { display: none; }
@@ -1033,3 +1033,33 @@ body:not(.has-report) .intake {
 }
 
 .domains th.col-off { color: var(--muted, #888); font-weight: 400; }
+
+/* Running search: stop and new search sit next to the domain */
+.subject-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; }
+.subject-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+.subject-actions a.btn-quiet { text-decoration: none; }
+.btn-stop {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  padding: 0.625rem 1.125rem; border: 0; border-radius: 8px;
+  background: var(--ink); color: var(--paper);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.btn-stop:hover { opacity: 0.85; }
+.btn-stop:disabled { opacity: 0.5; cursor: wait; }
+.btn-stop[hidden] { display: none; }
+
+/* Smaller footer */
+footer.site { margin-top: 1rem; font-size: 0.8125rem; }
+.footer-grid { padding-top: 1.5rem; padding-bottom: 1rem; gap: 1.5rem; }
+.footer-org img { height: 2rem; margin-bottom: 0.5rem; }
+.footer-grid li + li { margin-top: 0.25rem; }
+.footer-base { padding-top: 0.75rem; padding-bottom: 1rem; font-size: 0.75rem; }
+
+/* Home intake: full width, smaller title */
+.intake h1 { max-width: none; font-size: clamp(1.75rem, 4.2vw, 3.25rem); line-height: 1.08; }
+.intake .lede { max-width: none; font-size: 1.0625rem; margin-top: 0.75rem; }
+.intake .lookup, .intake .options { max-width: none; width: 100%; }
+body:not(.has-report) .intake { padding: clamp(1.25rem, 3vw, 2.25rem); }
+.intake .lookup { margin-top: 1.5rem; }
+.page h1 { max-width: none; font-size: clamp(1.75rem, 4.2vw, 3rem); line-height: 1.1; }
+.page .lede, .page .page-section p, .page .page-section .prose { max-width: none; }
