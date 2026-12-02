@@ -1061,3 +1061,4 @@ footer.site { margin-top: 1rem; font-size: 0.8125rem; }
 .intake .lookup, .intake .options { max-width: none; width: 100%; }
 body:not(.has-report) .intake { padding: clamp(1.25rem, 3vw, 2.25rem); }
 .intake .lookup { margin-top: 1.5rem; }
+.page h1 { max-width: none; font-size: clamp(1.75rem, 4.2vw, 3rem); line-height: 1.1; }
